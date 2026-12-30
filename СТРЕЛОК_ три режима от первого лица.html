@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>СТРЕЛОК: три режима от первого лица</title>
+<meta name="claude:search" content="Браузерная 3D-игра от первого лица с тремя режимами: перестрелка с роботами в лабиринте, клик по мишеням на реакцию и арена с движущимися мишенями. Тир, шутер, аим-тренажёр. Управление мышью и клавиатурой или касаниями.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;background:#07090c;color:#e8edf2;font-family:system-ui,Segoe UI,Roboto,sans-serif}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;padding:20px;overflow:auto;background:radial-gradient(ellipse at 50% 30%,#1d2734e8,#07090cf5);z-index:5}
+h1{font-size:clamp(34px,9vw,72px);letter-spacing:.18em;font-weight:900;text-shadow:0 0 30px #ff7a1a66}
+.cards{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;max-width:920px}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid #ffffff2a;background:#ffffff0d;border-radius:10px;padding:13px 22px}
+button:hover{border-color:#ff8a2a;background:#ff8a2a22}
+.card{width:280px;text-align:left}.card b{display:block;font-size:19px;margin-bottom:6px;color:#ffa552}.card span{font-size:14px;opacity:.75}
+.hint{font-size:13px;opacity:.6;text-align:center;max-width:560px}
+.hide{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:2;text-shadow:0 1px 4px #000}
+#stats{position:absolute;left:14px;top:12px;font-size:17px;font-weight:700;white-space:pre-line;background:#0008;padding:8px 12px;border-radius:8px}
+#ammo{position:absolute;right:18px;bottom:18px;font-size:30px;font-weight:800}
+#hpbox{position:absolute;left:18px;bottom:22px;width:min(220px,35vw);height:12px;background:#0009;border-radius:6px;overflow:hidden}
+#hp{height:100%;background:linear-gradient(90deg,#e8382c,#ff9a3c)}
+#cross{position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px;background:linear-gradient(#fff,#fff) 50% 0/2px 7px,linear-gradient(#fff,#fff) 50% 100%/2px 7px,linear-gradient(#fff,#fff) 0 50%/7px 2px,linear-gradient(#fff,#fff) 100% 50%/7px 2px;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #000)}
+#hit{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:40px;opacity:0;color:#fff}
+#dmg{position:absolute;inset:0;box-shadow:inset 0 0 120px 40px #d00;opacity:0}
+#map{position:absolute;right:12px;top:62px;width:120px;height:120px;background:#0009;border-radius:8px}
+#pause{position:fixed;right:12px;top:12px;z-index:3;padding:8px 14px;background:#0008}
+.tb{position:fixed;z-index:3;border-radius:50%;width:78px;height:78px;padding:0;background:#0007;touch-action:none}
+#fire{right:22px;bottom:74px;border-color:#ff8a2a}#rel{right:114px;bottom:56px;width:58px;height:58px}
+#stick{position:fixed;left:28px;bottom:54px;width:120px;height:120px;border-radius:50%;border:2px solid #fff5;background:#0004;z-index:3;touch-action:none}
+#knob{position:absolute;left:35px;top:35px;width:46px;height:46px;border-radius:50%;background:#fff8}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud" class="hide"><div id="dmg"></div><div id="stats"></div><canvas id="map" width="240" height="240"></canvas><div id="cross"></div><div id="hit">✕</div><div id="hpbox"><div id="hp"></div></div><div id="ammo"></div></div>
+<button id="pause" class="hide">❚❚</button>
+<div id="stick" class="hide"><div id="knob"></div></div>
+<button id="fire" class="tb hide">ОГОНЬ</button><button id="rel" class="tb hide">⟳</button>
+
+<div id="menu" class="screen">
+<h1>СТРЕЛОК</h1>
+<div class="cards">
+<button class="card" data-m="maze"><b>1. Лабиринт</b><span>Перестрелка с боевыми роботами в тёмных коридорах. Уничтожь всех.</span><span id="b-maze"></span></button>
+<button class="card" data-m="click"><b>2. Реакция</b><span>Чистый тир: мишени появляются, нажимай по ним. 30 секунд.</span><span id="b-click"></span></button>
+<button class="card" data-m="arena"><b>3. Арена</b><span>Бегай по арене и поражай движущиеся мишени. 60 секунд.</span><span id="b-arena"></span></button>
+</div>
+<div class="hint">ПК: WASD — ходить, мышь — смотреть, ЛКМ — огонь, R — перезарядка, Shift — бег, Esc — пауза.<br>Телефон: джойстик слева, свайп по экрану — обзор, кнопка «ОГОНЬ». Лучше играть горизонтально.</div>
+</div>
+<div id="over" class="screen hide"><h1 id="otitle" style="font-size:36px"></h1><div id="otext" style="text-align:center;white-space:pre-line;line-height:1.7"></div><button id="resume">Продолжить</button><button id="again">Заново</button><button id="tomenu">В меню</button></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const cv=$('gl');
+const gl=cv.getContext('webgl',{antialias:true,alpha:false});
+if(!gl){document.body.innerHTML='<p style="padding:30px">Этот браузер не поддерживает WebGL.</p>';throw 0}
+
+/* ---------- математика ---------- */
+const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
+const T=(x,y,z)=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1]);
+const S=(x,y,z)=>new Float32Array([x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1]);
+const RY=a=>{const c=Math.cos(a),s=Math.sin(a);return new Float32Array([c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1])};
+const RX=a=>{const c=Math.cos(a),s=Math.sin(a);return new Float32Array([1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1])};
+const persp=(f,a,n,fr)=>{const t=1/Math.tan(f/2);return new Float32Array([t/a,0,0,0,0,t,0,0,0,0,(fr+n)/(n-fr),-1,0,0,2*fr*n/(n-fr),0])};
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- шейдер: пиксельное освещение, туман, блики ---------- */
+const VS=`attribute vec3 p,n;attribute vec2 uv;uniform mat4 M,VP;uniform vec3 sc;uniform float world;varying vec3 wp,wn;varying vec2 vuv;
+void main(){vec4 w=M*vec4(p,1.);wp=w.xyz;wn=mat3(M)*(n/(sc*sc));vec3 a=abs(n);
+vuv=world>0.?(a.y>.5?w.xz:(a.x>.5?w.zy:w.xy))*world:uv;gl_Position=VP*w;}`;
+const FS=`precision mediump float;varying vec3 wp,wn;varying vec2 vuv;uniform sampler2D tx;uniform vec3 col,eye,sun,sunCol,amb,fogCol,lp[8],lc[8];uniform float fog,emis,spec,alpha;
+void main(){vec4 t=texture2D(tx,vuv);vec3 base=pow(t.rgb*col,vec3(2.2));vec3 N=normalize(wn),V=normalize(eye-wp);
+vec3 light=amb*(.75+.25*N.y);vec3 s=vec3(0.);
+float d=max(dot(N,sun),0.);light+=sunCol*d;s+=sunCol*pow(max(dot(N,normalize(sun+V)),0.),40.)*spec*step(0.,d);
+for(int i=0;i<8;i++){vec3 L=lp[i]-wp;float r=length(L);L/=r;float at=1./(1.+.09*r*r);float k=max(dot(N,L),0.);light+=lc[i]*k*at;s+=lc[i]*pow(max(dot(N,normalize(L+V)),0.),40.)*at*spec;}
+vec3 c=mix(base*light+s,base*2.5,emis);
+float f=1.-exp(-pow(length(eye-wp)*fog,2.));c=mix(c,pow(fogCol,vec3(2.2)),f);
+c=c/(1.+c*.35)*1.25;gl_FragColor=vec4(pow(c,vec3(1./2.2)),alpha*t.a);}`;
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(s);return s}
+const pr=gl.createProgram();gl.attachShader(pr,sh(35633,VS));gl.attachShader(pr,sh(35632,FS));
+['p','n','uv'].forEach((a,i)=>gl.bindAttribLocation(pr,i,a));gl.linkProgram(pr);gl.useProgram(pr);
+const U={};['M','VP','sc','world','col','eye','sun','sunCol','amb','fogCol','fog','emis','spec','alpha','lp[0]','lc[0]'].forEach(n=>U[n.slice(0,2)==='lp'?'lp':n.slice(0,2)==='lc'?'lc':n]=gl.getUniformLocation(pr,n));
+
+/* ---------- геометрия ---------- */
+function mesh(v){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);return{b,n:v.length/8}}
+function quadGrid(out,fn,nu,nv){for(let i=0;i<nu;i++)for(let j=0;j<nv;j++)for(const[a,b]of[[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]])out.push(...fn((i+a)/nu,(j+b)/nv))}
+const CUBE=(()=>{const v=[];for(const[n,u,w]of[[[1,0,0],[0,0,-1],[0,1,0]],[[-1,0,0],[0,0,1],[0,1,0]],[[0,1,0],[1,0,0],[0,0,-1]],[[0,-1,0],[1,0,0],[0,0,1]],[[0,0,1],[1,0,0],[0,1,0]],[[0,0,-1],[-1,0,0],[0,1,0]]])quadGrid(v,(a,b)=>[...n.map((c,k)=>c*.5+u[k]*(a-.5)+w[k]*(b-.5)),...n,a,b],1,1);return mesh(v)})();
+const SPH=(()=>{const v=[];quadGrid(v,(a,b)=>{const t=a*Math.PI*2,f=(b-.5)*Math.PI,n=[Math.cos(f)*Math.sin(t),Math.sin(f),Math.cos(f)*Math.cos(t)];return[n[0]/2,n[1]/2,n[2]/2,...n,a,b]},20,14);return mesh(v)})();
+const CYL=(()=>{const v=[];quadGrid(v,(a,b)=>{const t=a*Math.PI*2,s=Math.sin(t),c=Math.cos(t);return[s/2,b-.5,c/2,s,0,c,a,b]},20,1);for(const y of[.5,-.5])quadGrid(v,(a,b)=>{const t=a*Math.PI*2*(y>0?1:-1),r=(1-b)/2;return[Math.sin(t)*r,y,Math.cos(t)*r,0,y*2,0,a,b]},20,1);return mesh(v)})();
+const DISC=(()=>{const v=[];quadGrid(v,(a,b)=>{const t=a*Math.PI*2,r=b/2,x=Math.cos(t)*r,y=Math.sin(t)*r;return[x,y,0,0,0,1,x+.5,.5-y]},32,1);return mesh(v)})();
+
+/* ---------- процедурные текстуры ---------- */
+function tex(draw,size=256){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');draw(g,size);const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);return t}
+function noise(g,s,base,amp,n=9000){g.fillStyle=`rgb(${base},${base},${base})`;g.fillRect(0,0,s,s);for(let i=0;i<n;i++){const v=base+rnd(-amp,amp)|0;g.fillStyle=`rgba(${v},${v},${v},.6)`;const r=rnd(1,Math.random()<.02?14:4);g.fillRect(Math.random()*s,Math.random()*s,r,r)}}
+const TX={
+white:tex(g=>{g.fillStyle='#fff';g.fillRect(0,0,4,4)},4),
+concrete:tex((g,s)=>{noise(g,s,190,40);g.strokeStyle='#5558';g.lineWidth=3;g.strokeRect(0,0,s,s/2);g.strokeRect(0,s/2,s,s/2);for(const x of[14,s-14])for(const y of[14,s/2-14,s/2+14,s-14]){g.fillStyle='#555';g.beginPath();g.arc(x,y,4,0,7);g.fill()}}),
+metal:tex((g,s)=>{noise(g,s,200,18,3000);for(let i=0;i<500;i++){g.fillStyle=`rgba(${Math.random()<.5?255:40},${Math.random()<.5?255:60},60,.12)`;g.fillRect(rnd(0,s),rnd(0,s),rnd(10,60),1)}g.strokeStyle='#4447';g.lineWidth=4;g.strokeRect(2,2,s-4,s-4)}),
+floor:tex((g,s)=>{noise(g,s,150,35);g.strokeStyle='#333a';g.lineWidth=3;g.strokeRect(0,0,s,s)}),
+sand:tex((g,s)=>noise(g,s,200,45,16000)),
+wood:tex((g,s)=>{g.fillStyle='#b98a55';g.fillRect(0,0,s,s);for(let i=0;i<900;i++){g.fillStyle=`rgba(${rnd(60,200)|0},${rnd(40,120)|0},30,.25)`;g.fillRect(rnd(0,s),rnd(0,s),rnd(20,120),rnd(1,3))}g.strokeStyle='#4a2f17';g.lineWidth=14;g.strokeRect(7,7,s-14,s-14);g.beginPath();g.moveTo(10,10);g.lineTo(s-10,s-10);g.stroke()}),
+target:tex((g,s)=>{const c=['#c9251d','#f4f1e8','#c9251d','#f4f1e8','#c9251d'];c.forEach((col,i)=>{g.fillStyle=col;g.beginPath();g.arc(s/2,s/2,s/2*(1-i*.2),0,7);g.fill()});g.strokeStyle='#222';g.lineWidth=4;g.beginPath();g.arc(s/2,s/2,s/2-2,0,7);g.stroke()}),
+shadow:tex((g,s)=>{const r=g.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);r.addColorStop(0,'#000c');r.addColorStop(1,'#0000');g.fillStyle=r;g.fillRect(0,0,s,s)},64)
+};
+
+/* ---------- рисование ---------- */
+function draw(m,M,col,o={}){gl.bindBuffer(gl.ARRAY_BUFFER,m.b);gl.vertexAttribPointer(0,3,gl.FLOAT,false,32,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,32,12);gl.vertexAttribPointer(2,2,gl.FLOAT,false,32,24);
+gl.uniformMatrix4fv(U.M,false,M);gl.uniform3f(U.sc,Math.hypot(M[0],M[1],M[2])||1,Math.hypot(M[4],M[5],M[6])||1,Math.hypot(M[8],M[9],M[10])||1);
+gl.uniform3fv(U.col,col);gl.bindTexture(gl.TEXTURE_2D,o.t||TX.white);gl.uniform1f(U.world,o.w||0);gl.uniform1f(U.emis,o.e||0);gl.uniform1f(U.spec,o.s??.15);gl.uniform1f(U.alpha,o.a??1);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+[0,1,2].forEach(i=>gl.enableVertexAttribArray(i));
+const part=(base,x,y,z,sx,sy,sz,col,o,m=CUBE,rot)=>{let M=mul(base,T(x,y,z));if(rot)M=mul(M,rot);draw(m,mul(M,S(sx,sy,sz)),col,o)};
+const I=T(0,0,0);
+
+/* ---------- звук ---------- */
+let ac;
+function snd(f,f2,d,type='square',v=.15){if(!ac)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}
+function bang(){if(!ac)return;const n=ac.sampleRate*.18,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,4);const s=ac.createBufferSource(),g=ac.createGain(),f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=2600;g.gain.value=.5;s.buffer=b;s.connect(f).connect(g).connect(ac.destination);s.start();snd(160,40,.12,'sawtooth',.2)}
+
+/* ---------- состояние ---------- */
+let mode=null,state='menu',env,boxes=[],lights=[],robots=[],bolts=[],targets=[],fx=[],maze=null,G={};
+const P={x:0,z:0,yaw:0,pitch:0,hp:100,ammo:30,reload:0,cd:0,kick:0,flash:0,bob:0};
+const keys={};let firing=false,joy={x:0,y:0},aimX=0,aimY=0;
+const touch=matchMedia('(pointer:coarse)').matches;
+const EYE=1.65,CELL=3.2;
+
+/* box: [x,y,z, sx,sy,sz, цвет, опции, твёрдый] */
+const box=(x,y,z,sx,sy,sz,col,o,solid=true)=>boxes.push({x,y,z,sx,sy,sz,col,o,solid});
+
+function genMaze(n){const W=n*2+1,g=Array.from({length:W},()=>Array(W).fill(1));const st=[[1,1]];g[1][1]=0;
+while(st.length){const[x,y]=st[st.length-1];const nb=[[2,0],[-2,0],[0,2],[0,-2]].filter(([dx,dy])=>g[y+dy]?.[x+dx]===1&&x+dx>0&&x+dx<W-1);if(!nb.length){st.pop();continue}const[dx,dy]=nb[Math.random()*nb.length|0];g[y+dy/2][x+dx/2]=0;g[y+dy][x+dx]=0;st.push([x+dx,y+dy])}
+for(let y=1;y<W-1;y++)for(let x=1;x<W-1;x++)if(g[y][x]&&(x+y)%2&&Math.random()<.18)g[y][x]=0;return g}
+
+function start(m){
+mode=m;state='play';boxes=[];lights=[];robots=[];bolts=[];targets=[];fx=[];maze=null;
+Object.assign(P,{x:0,z:0,yaw:0,pitch:0,hp:100,ammo:30,reload:0,cd:0,kick:0,flash:0});
+G={score:0,shots:0,hits:0,time:m==='click'?30:m==='arena'?60:0,spawn:0,t:0};
+if(m==='maze'){
+ env={sky:[.02,.025,.035],fog:.055,amb:[.22,.25,.3],sun:[.3,1,.2],sunCol:[.18,.2,.25]};
+ maze=genMaze(7);const W=maze.length;
+ box(W*CELL/2,-.5,W*CELL/2,W*CELL,1,W*CELL,[.5,.5,.52],{t:TX.floor,w:.45,s:.5},false);
+ box(W*CELL/2,4,W*CELL/2,W*CELL,.4,W*CELL,[.3,.3,.32],{t:TX.concrete,w:.3},false);
+ const free=[];
+ maze.forEach((row,j)=>row.forEach((v,i)=>{const x=(i+.5)*CELL,z=(j+.5)*CELL;
+  if(v){box(x,1.9,z,CELL,3.8,CELL,[.6,.6,.62],{t:TX.concrete,w:.32});box(x,.15,z,CELL+.06,.3,CELL+.06,[.2,.2,.22],{t:TX.metal,w:.5,s:.6},false)}
+  else{free.push([x,z,i,j]);if((i*3+j*5)%7===0){const warm=(i+j)%3;box(x,3.77,z,1.2,.08,.35,warm?[1,.85,.6]:[.5,.75,1],{e:1},false);lights.push({p:[x,3.3,z],c:warm?[3,2.1,1.2]:[1,1.8,3]})}}}));
+ P.x=P.z=1.5*CELL;P.yaw=maze[1][2]?Math.PI:-Math.PI/2;
+ const far=free.filter(f=>f[2]+f[3]>7).sort(()=>Math.random()-.5).slice(0,8);
+ far.forEach(([x,z])=>robots.push({x,z,hp:100,yaw:rnd(0,6),cd:rnd(1,2),tx:x,tz:z,alert:0,flash:0,dead:0,walk:0}));
+ G.total=robots.length;
+}else if(m==='click'){
+ env={sky:[.75,.77,.8],fog:.012,amb:[.55,.56,.6],sun:[.35,.8,.5],sunCol:[.65,.63,.6]};
+ box(0,-.5,-9,16,1,26,[.62,.62,.63],{t:TX.floor,w:.5,s:.5});
+ box(0,3.5,-15,16,8,1,[.42,.46,.52],{t:TX.metal,w:.4});
+ for(const x of[-8,8])box(x,3.5,-9,1,8,26,[.66,.68,.72],{t:TX.metal,w:.35});
+ for(const x of[-5,0,5])for(const z of[-12,-6]){box(x,6.5,z,2.5,.12,.4,[1,.97,.92],{e:1},false);lights.push({p:[x,6,z],c:[1.6,1.55,1.5]})}
+ box(0,.15,-2.6,9,.3,.5,[.25,.27,.3],{t:TX.metal,w:1,s:.8});
+ while(targets.length<3)spawnTarget();
+}else{
+ env={sky:[.55,.7,.9],fog:.012,amb:[.45,.52,.65],sun:[.45,.75,.35],sunCol:[1.5,1.3,1]};
+ box(0,-.5,0,44,1,44,[.85,.72,.52],{t:TX.sand,w:.2,s:0},false);
+ for(const s of[-1,1]){box(s*21,2,0,2,4,44,[.7,.62,.52],{t:TX.concrete,w:.35});box(0,2,s*21,44,4,2,[.7,.62,.52],{t:TX.concrete,w:.35})}
+ for(const[x,z,h]of[[-8,-6,1.3],[7,-9,2.6],[10,5,1.3],[-11,8,2.6],[0,-13,1.3],[-3,3,1]]){box(x,h/2,z,2,h,2,[1,1,1],{t:TX.wood,w:.5})}
+ for(const x of[-14,14])for(const z of[-14,14])box(x,3,z,1.4,6,1.4,[.75,.68,.6],{t:TX.concrete,w:.5});
+ P.z=13;
+ while(targets.length<7)spawnTarget();
+}
+$('menu').classList.add('hide');$('over').classList.add('hide');$('hud').classList.remove('hide');$('pause').classList.remove('hide');
+const walk=m!=='click';
+$('stick').classList.toggle('hide',!(touch&&walk));
+for(const id of['fire','rel'])$(id).classList.toggle('hide',!(touch&&walk));
+$('cross').classList.toggle('hide',!walk);$('hpbox').classList.toggle('hide',m!=='maze');$('map').classList.toggle('hide',m!=='maze');$('ammo').classList.toggle('hide',!walk);
+cv.style.cursor=walk?'default':'crosshair';joy={x:0,y:0};aimX=aimY=0;firing=false;lock();
+}
+
+function spawnTarget(){
+if(mode==='click'){const a=cv.clientWidth/cv.clientHeight;const w=Math.min(5.5,3.6*a);let x,y,n=0;do{x=rnd(-w,w);y=rnd(.9,3.4)}while(++n<30&&targets.some(t=>Math.hypot(t.x-x,t.y-y)<1.3));targets.push({x,y,z:rnd(-10,-7),r:.5,life:2.6,age:0,vx:0})}
+else{let x,z,n=0;do{x=rnd(-17,17);z=rnd(-17,8)}while(++n<30&&boxes.some(b=>b.solid&&Math.abs(b.x-x)<b.sx/2+1.5&&Math.abs(b.z-z)<b.sz/2+.8));targets.push({x,y:rnd(1.2,3.4),z,r:.65,life:99,age:0,vx:Math.random()<.6?rnd(1.5,4)*(Math.random()<.5?-1:1):0})}}
+
+/* ---------- лучи и столкновения ---------- */
+function rayBox(o,d,b){let a=0,z=1e9;const c=[b.x,b.y,b.z],s=[b.sx,b.sy,b.sz];for(let i=0;i<3;i++){const k=1/(d[i]||1e-9);let t1=(c[i]-s[i]/2-o[i])*k,t2=(c[i]+s[i]/2-o[i])*k;if(t1>t2)[t1,t2]=[t2,t1];a=Math.max(a,t1);z=Math.min(z,t2);if(a>z)return 1e9}return a}
+function raySphere(o,d,c,r){const v=[o[0]-c[0],o[1]-c[1],o[2]-c[2]],b=v[0]*d[0]+v[1]*d[1]+v[2]*d[2],q=b*b-(v[0]**2+v[1]**2+v[2]**2-r*r);if(q<0)return 1e9;const t=-b-Math.sqrt(q);return t>0?t:1e9}
+const wallDist=(o,d)=>boxes.reduce((m,b)=>Math.min(m,rayBox(o,d,b)),200);
+function blocked(x,z,r){return boxes.some(b=>b.solid&&b.y-b.sy/2<1&&Math.abs(x-b.x)<b.sx/2+r&&Math.abs(z-b.z)<b.sz/2+r)}
+function move(e,dx,dz,r){if(!blocked(e.x+dx,e.z,r))e.x+=dx;if(!blocked(e.x,e.z+dz,r))e.z+=dz}
+function sees(r){const o=[r.x,1.6,r.z],dx=P.x-r.x,dz=P.z-r.z,l=Math.hypot(dx,dz);return l<22&&wallDist(o,[dx/l,0,dz/l])>l}
+
+/* ---------- стрельба ---------- */
+function reload(){if(!P.reload&&P.ammo<30&&mode!=='click'){P.reload=1.3;snd(300,900,.15,'triangle')}}
+function burst(p,col,n){for(let i=0;i<n;i++)fx.push({x:p[0],y:p[1],z:p[2],vx:rnd(-3,3),vy:rnd(-1,4),vz:rnd(-3,3),life:rnd(.2,.6),col,s:rnd(.03,.1)})}
+function viewRay(nx,ny){const f=Math.tan(fov()/2),a=cv.clientWidth/cv.clientHeight;let x=nx*f*a,y=ny*f,z=-1;const l=Math.hypot(x,y,z);x/=l;y/=l;z/=l;
+const cp=Math.cos(P.pitch),sp=Math.sin(P.pitch),y2=y*cp-z*sp,z2=y*sp+z*cp,cy=Math.cos(P.yaw),sy=Math.sin(P.yaw);return[x*cy+z2*sy,y2,-x*sy+z2*cy]}
+const fov=()=>{const a=cv.clientWidth/cv.clientHeight;return a<1?1.4:1.2};
+
+function shoot(nx=0,ny=0){
+if(state!=='play'||P.cd>0||P.reload)return;
+if(mode!=='click'){if(!P.ammo){reload();return}P.ammo--}
+P.cd=.14;P.kick=1;P.flash=.06;G.shots++;bang();aimX=nx;aimY=ny;
+const o=[P.x,EYE,P.z],d=viewRay(nx,ny);let best=wallDist(o,d),hit=null,head=false;
+for(const r of robots){if(r.dead)continue;const h=raySphere(o,d,[r.x,2.05,r.z],.3),b=rayBox(o,d,{x:r.x,y:1.05,z:r.z,sx:.85,sy:1.7,sz:.75});if(h<best){best=h;hit=r;head=true}if(b<best){best=b;hit=r;head=false}}
+for(const t of targets){const k=(t.z-o[2])/d[2];if(k>0&&k<best){const dist=Math.hypot(o[0]+d[0]*k-t.x,o[1]+d[1]*k-t.y);if(dist<t.r){best=k;hit=t;t.dist=dist/t.r}}}
+const p=[o[0]+d[0]*best,o[1]+d[1]*best,o[2]+d[2]*best];
+if(!hit){if(best<100)burst(p,[.8,.75,.65],6);return}
+G.hits++;$('hit').style.opacity=1;$('hit').style.color=head?'#ff5040':'#fff';
+if(robots.includes(hit)){hit.hp-=head?100:34;hit.flash=.1;hit.alert=6;burst(p,[1,.7,.2],10);snd(900,300,.08);
+ if(hit.hp<=0){hit.dead=.001;G.score+=head?150:100;burst([hit.x,1.3,hit.z],[1,.5,.1],45);snd(200,30,.6,'sawtooth',.3)}}
+else{const pts=hit.dist<.25?100:hit.dist<.6?50:25;G.score+=pts;burst([hit.x,hit.y,hit.z],[1,.3,.2],16);snd(1200+pts*5,600,.15,'sine',.25);targets.splice(targets.indexOf(hit),1);spawnTarget()}
+}
+
+/* ---------- логика ---------- */
+function update(dt){
+G.t+=dt;P.cd-=dt;P.flash-=dt;P.kick=Math.max(0,P.kick-dt*7);
+if(P.reload){P.reload-=dt;if(P.reload<=0){P.reload=0;P.ammo=30}}
+if(mode!=='click'){
+ let f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,s=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x;
+ const l=Math.max(1,Math.hypot(f,s)),v=(keys.ShiftLeft?6.5:4.3)*dt/l;
+ move(P,(-Math.sin(P.yaw)*f+Math.cos(P.yaw)*s)*v,(-Math.cos(P.yaw)*f-Math.sin(P.yaw)*s)*v,.4);
+ P.bob+=Math.hypot(f,s)*dt*9;if(firing)shoot();
+}
+if(mode!=='maze'){G.time-=dt;if(G.time<=0)return end(true)}
+for(const t of [...targets]){t.age+=dt;if(t.vx){const nx=t.x+t.vx*dt;if(Math.abs(nx)>18)t.vx*=-1;else t.x=nx}
+ if(mode==='click'){t.life-=dt;if(t.life<=0){targets.splice(targets.indexOf(t),1);G.missed=(G.missed||0)+1;spawnTarget()}}}
+for(const r of robots){
+ if(r.dead){r.dead=Math.min(1,r.dead+dt*2.5);continue}
+ r.flash-=dt;const see=sees(r);if(see)r.alert=4;else r.alert-=dt;
+ const dx=P.x-r.x,dz=P.z-r.z,l=Math.hypot(dx,dz);let mx=0,mz=0;
+ if(see){r.yaw=Math.atan2(dx,dz);if(l>6){mx=dx/l;mz=dz/l}r.cd-=dt;
+  if(r.cd<=0){r.cd=rnd(1.1,2);const sx=r.x+Math.cos(r.yaw)*.55,sz=r.z-Math.sin(r.yaw)*.55,ex=P.x+rnd(-.5,.5)-sx,ez=P.z+rnd(-.5,.5)-sz,ey=EYE-.3-1.35,n=Math.hypot(ex,ey,ez);bolts.push({x:sx,y:1.35,z:sz,vx:ex/n*13,vy:ey/n*13,vz:ez/n*13,life:3});snd(700,120,.2,'sawtooth',clamp(1.2/l,.03,.18))}}
+ else{r.cd=Math.max(r.cd,.7);
+  /* патруль по центрам клеток */
+  if(Math.hypot(r.tx-r.x,r.tz-r.z)<.15){const i=Math.floor(r.x/CELL),j=Math.floor(r.z/CELL);const nb=[[1,0],[-1,0],[0,1],[0,-1]].filter(([a,b])=>!maze[j+b][i+a]);let pick=nb[Math.random()*nb.length|0];
+   if(r.alert>0)pick=nb.sort((a,b)=>Math.hypot((i+a[0]+.5)*CELL-P.x,(j+a[1]+.5)*CELL-P.z)-Math.hypot((i+b[0]+.5)*CELL-P.x,(j+b[1]+.5)*CELL-P.z))[0];
+   if(pick){r.tx=(i+pick[0]+.5)*CELL;r.tz=(j+pick[1]+.5)*CELL}}
+  const a=r.tx-r.x,b=r.tz-r.z,n=Math.hypot(a,b)||1;mx=a/n;mz=b/n;r.yaw=Math.atan2(mx,mz)}
+ if(mx||mz){const v=Math.min(1.8*dt,see?9:Math.hypot(r.tx-r.x,r.tz-r.z));move(r,mx*v,mz*v,.45);r.walk+=dt*7;if(see){r.tx=(Math.floor(r.x/CELL)+.5)*CELL;r.tz=(Math.floor(r.z/CELL)+.5)*CELL}}
+}
+for(const b of bolts){b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.life-=dt;
+ if(Math.hypot(b.x-P.x,b.z-P.z)<.45&&b.y<2){b.life=0;P.hp-=9;G.dmg=1;snd(120,50,.25,'square',.3)}
+ else if(blocked(b.x,b.z,.05)||b.y<0){b.life=0;burst([b.x-b.vx*dt,b.y,b.z-b.vz*dt],[1,.2,.1],8)}}
+bolts=bolts.filter(b=>b.life>0);
+for(const q of fx){q.life-=dt;q.vy-=9*dt;q.x+=q.vx*dt;q.y=Math.max(.03,q.y+q.vy*dt);q.z+=q.vz*dt}
+fx=fx.filter(q=>q.life>0);
+if(mode==='maze'){if(P.hp<=0)return end(false);if(robots.every(r=>r.dead>=1))return end(true)}
+}
+
+/* ---------- отрисовка сцены ---------- */
+function robotDraw(r){
+let B=mul(T(r.x,0,r.z),RY(r.yaw));
+draw(DISC,mul(mul(T(r.x,.02,r.z),RX(-Math.PI/2)),S(1.5,1.5,1)),[0,0,0],{t:TX.shadow,a:.8,s:0});
+if(r.dead)B=mul(mul(B,T(0,.15*r.dead,0)),RX(-1.5*r.dead));
+const steel=r.flash>0?[1,.8,.6]:[.46,.5,.54],dark=[.13,.14,.16],o={t:TX.metal,s:1.2},sw=r.dead?0:Math.sin(r.walk)*.35;
+for(const s of[-1,1]){const L=mul(mul(B,T(s*.22,.95,0)),RX(sw*s));
+ part(L,0,-.22,0,.2,.48,.22,steel,o);part(L,0,-.48,0,.17,.17,.17,dark,o,SPH);part(L,0,-.7,0,.14,.4,.16,dark,o,CYL);part(L,0,-.89,.07,.24,.12,.42,steel,o)}
+part(B,0,1.02,0,.5,.2,.32,dark,o);part(B,0,1.21,0,.22,.25,.22,dark,o,CYL);
+part(B,0,1.55,0,.72,.52,.44,steel,o);part(B,0,1.58,.23,.36,.28,.04,dark,o);part(B,0,1.58,.26,.1,.1,.03,r.dead?[.1,.1,.1]:[.2,.8,1],{e:1},SPH);
+part(B,0,1.87,0,.14,.14,.14,dark,o,CYL);part(B,0,2.06,0,.44,.36,.42,steel,o,SPH);part(B,0,2.07,.18,.32,.08,.08,r.dead?[.1,0,0]:[1,.08,.04],{e:1});
+part(B,.12,2.3,0,.02,.22,.02,dark,o);
+for(const s of[-1,1]){part(B,s*.46,1.7,0,.24,.24,.28,steel,o,SPH);part(B,s*.49,1.47,.02,.13,.42,.15,dark,o,CYL);part(B,s*.5,1.32,.18,.17,.17,.46,steel,o)}
+part(B,.52,1.33,.58,.1,.44,.1,dark,o,CYL,RX(Math.PI/2));part(B,.52,1.33,.82,.07,.07,.04,[1,.25,.1],{e:1},SPH);
+}
+
+function gunDraw(){
+const a=cv.clientWidth/cv.clientHeight,k=P.kick,bob=mode==='click'?0:Math.sin(P.bob)*.008,rl=P.reload?Math.sin(Math.PI*(1-P.reload/1.3)):0;
+gl.clear(gl.DEPTH_BUFFER_BIT);
+/* в пространстве камеры */
+gl.uniformMatrix4fv(U.VP,false,persp(1.1,a,.03,10));gl.uniform3f(U.eye,0,0,0);gl.uniform1f(U.fog,0);
+gl.uniform3f(U.amb,.5,.52,.56);gl.uniform3f(U.sun,-.4,.8,.45);gl.uniform3f(U.sunCol,.9,.85,.8);
+const l=new Float32Array(24),c=new Float32Array(24);if(P.flash>0){l.set([.1,-.05,-1]);c.set([3,1.8,.6])}gl.uniform3fv(U.lp,l);gl.uniform3fv(U.lc,c);
+let B=mul(T(Math.min(.24,a*.2),-.24+bob-rl*.25,-.52+k*.07),RY(.07-aimX*(mode==='click'?.45:0)));B=mul(B,S(.86,.86,.86));B=mul(B,RX(k*.14+(mode==='click'?aimY*.35:0)-rl*.7));
+const blk=[.11,.12,.13],mt={t:TX.metal,s:1.3},tan=[.36,.31,.23],skin=[.68,.47,.36];
+part(B,0,0,0,.075,.1,.34,blk,mt);part(B,0,.058,-.02,.045,.022,.3,[.2,.21,.22],mt);
+part(B,0,-.008,-.25,.066,.075,.18,tan,mt);part(B,0,.012,-.42,.028,.2,.028,blk,mt,CYL,RX(Math.PI/2));part(B,0,.012,-.53,.042,.05,.042,blk,mt,CYL,RX(Math.PI/2));
+part(B,0,-.11,-.06,.048,.15,.075,blk,mt,CUBE,RX(.22));part(B,0,-.1,.11,.052,.13,.065,tan,mt,CUBE,RX(-.3));part(B,0,-.015,.23,.06,.085,.14,tan,mt);
+part(B,0,.095,.04,.05,.05,.1,blk,mt);part(B,0,.099,-.015,.012,.012,.004,[1,.1,.05],{e:1},SPH);part(B,0,.055,-.36,.012,.085,.012,blk,mt);
+part(B,.012,-.1,.12,.08,.09,.085,[.1,.1,.1],{s:.3},SPH);part(B,.07,-.17,.25,.095,.34,.095,[.2,.25,.17],{s:.05},CYL,RX(1.1));
+part(B,-.035,-.065,-.24,.08,.065,.095,[.1,.1,.1],{s:.3},SPH);part(B,-.13,-.16,-.1,.085,.36,.085,[.2,.25,.17],{s:.05},CYL,mul(RY(-.6),RX(1.15)));
+part(B,-.052,-.045,-.25,.022,.022,.07,skin,{s:.1},SPH);
+if(P.flash>0){part(B,0,.012,-.6,.09,.09,.14,[1,.75,.3],{e:1,a:.9},SPH);part(B,0,.012,-.58,.22,.015,.02,[1,.85,.4],{e:1});part(B,0,.012,-.58,.015,.22,.02,[1,.85,.4],{e:1})}
+}
+
+function render(){
+const w=cv.clientWidth*Math.min(devicePixelRatio,1.75)|0,h=cv.clientHeight*Math.min(devicePixelRatio,1.75)|0;
+if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+gl.viewport(0,0,w,h);gl.clearColor(...env.sky,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+const ey=EYE+(mode==='click'?0:Math.sin(P.bob)*.035);
+const V=mul(RX(-P.pitch),mul(RY(-P.yaw),T(-P.x,-ey,-P.z)));
+gl.uniformMatrix4fv(U.VP,false,mul(persp(fov(),w/h,.08,120),V));gl.uniform3f(U.eye,P.x,ey,P.z);
+gl.uniform1f(U.fog,env.fog);gl.uniform3fv(U.fogCol,env.sky);gl.uniform3fv(U.amb,env.amb);
+const sl=Math.hypot(...env.sun);gl.uniform3fv(U.sun,env.sun.map(v=>v/sl));gl.uniform3fv(U.sunCol,env.sunCol);
+const near=lights.slice().sort((a,b)=>Math.hypot(a.p[0]-P.x,a.p[2]-P.z)-Math.hypot(b.p[0]-P.x,b.p[2]-P.z)).slice(0,7);
+if(bolts.length)near.push({p:[bolts[0].x,bolts[0].y,bolts[0].z],c:[3,.4,.2]});
+const lp=new Float32Array(24),lc=new Float32Array(24);near.forEach((l,i)=>{lp.set(l.p,i*3);lc.set(l.c,i*3)});gl.uniform3fv(U.lp,lp);gl.uniform3fv(U.lc,lc);
+for(const b of boxes){draw(CUBE,mul(T(b.x,b.y,b.z),S(b.sx,b.sy,b.sz)),b.col,b.o)}
+if(mode==='arena'){for(const b of boxes)if(b.solid&&b.sx<3&&b.sz<3)draw(DISC,mul(mul(T(b.x-.5,.02,b.z-.4),RX(-Math.PI/2)),S(b.sx*2.3,b.sz*2.3,1)),[0,0,0],{t:TX.shadow,a:.7,s:0});
+ for(let i=0;i<16;i++){const a=i/16*6.283;part(I,Math.sin(a)*65,-1,Math.cos(a)*65,34+i%3*8,9+i*7%5*3,34,[.55,.44,.36],{s:0,t:TX.sand,w:.1},SPH)}}
+for(const t of targets){const k=Math.min(1,t.age*8),B=T(t.x,t.y,t.z);
+ if(mode==='arena')part(B,0,-t.y/2-t.r/2,-.06,.09,t.y-t.r,.09,[.25,.2,.15],{t:TX.wood});
+ else part(B,0,(6-t.y)/2,-.06,.02,6-t.y,.02,[.25,.25,.27]);
+ part(B,0,0,-.05,t.r*2.05*k,.08,t.r*2.05*k,[.25,.2,.15],{t:TX.wood},CYL,RX(Math.PI/2));
+ part(B,0,0,.001,t.r*2*k,t.r*2*k,1,[1,1,1],{t:TX.target},DISC)}
+robots.forEach(robotDraw);
+for(const b of bolts){part(I,b.x,b.y,b.z,.16,.16,.16,[1,.25,.1],{e:1},SPH);part(I,b.x-b.vx*.02,b.y-b.vy*.02,b.z-b.vz*.02,.1,.1,.1,[1,.5,.2],{e:1,a:.6},SPH)}
+for(const q of fx)part(I,q.x,q.y,q.z,q.s,q.s,q.s,q.col,{e:.7});
+gunDraw();
+}
+
+/* ---------- интерфейс ---------- */
+const mg=$('map').getContext('2d');
+function hud(dt){
+const acc=G.shots?Math.round(G.hits/G.shots*100):0;
+$('stats').textContent=mode==='maze'?`Роботы: ${robots.filter(r=>!r.dead).length}/${G.total}\nОчки: ${G.score}`:`Время: ${Math.ceil(G.time)}\nОчки: ${G.score}\nТочность: ${acc}%`;
+$('ammo').textContent=P.reload?'перезарядка…':P.ammo+' / 30';$('hp').style.width=Math.max(0,P.hp)+'%';
+G.dmg=Math.max(0,(G.dmg||0)-dt*2);$('dmg').style.opacity=G.dmg;$('hit').style.opacity=Math.max(0,$('hit').style.opacity-dt*5);
+if(mode==='maze'){const s=240/maze.length;mg.clearRect(0,0,240,240);mg.fillStyle='#8a94a0';maze.forEach((r,j)=>r.forEach((v,i)=>v&&mg.fillRect(i*s,j*s,s+1,s+1)));
+ const dot=(x,z,c,r)=>{mg.fillStyle=c;mg.beginPath();mg.arc(x/CELL*s,z/CELL*s,r,0,7);mg.fill()};
+ robots.forEach(r=>r.dead||dot(r.x,r.z,'#f33',5));dot(P.x,P.z,'#4f8',6);
+ mg.strokeStyle='#4f8';mg.lineWidth=3;mg.beginPath();mg.moveTo(P.x/CELL*s,P.z/CELL*s);mg.lineTo(P.x/CELL*s-Math.sin(P.yaw)*18,P.z/CELL*s-Math.cos(P.yaw)*18);mg.stroke()}
+}
+function best(m){try{return +localStorage.getItem('strelok_'+m)||0}catch(e){return 0}}
+function showBest(){for(const m of['maze','click','arena']){const b=best(m);$('b-'+m).textContent=b?' Рекорд: '+b:''}}
+function overlay(title,text,paused){firing=false;joy={x:0,y:0};$('otitle').textContent=title;$('otext').textContent=text;$('resume').classList.toggle('hide',!paused);$('over').classList.remove('hide');
+for(const id of['pause','stick','fire','rel'])$(id).classList.add('hide');if(document.pointerLockElement)document.exitPointerLock()}
+function end(win){
+state='over';if(mode==='maze'&&win)G.score+=Math.max(0,P.hp)*5+Math.max(0,600-G.t*3|0);G.score|=0;
+const rec=G.score>best(mode);if(rec)try{localStorage.setItem('strelok_'+mode,G.score)}catch(e){}
+overlay(mode==='maze'?(win?'ПОБЕДА':'ТЫ УНИЧТОЖЕН'):'ВРЕМЯ ВЫШЛО',`Очки: ${G.score}${rec?' — новый рекорд!':''}\nПопаданий: ${G.hits} из ${G.shots}\nТочность: ${G.shots?Math.round(G.hits/G.shots*100):0}%`)}
+function pause(){if(state!=='play')return;state='pause';overlay('ПАУЗА','',true)}
+function resume(){state='play';$('over').classList.add('hide');$('pause').classList.remove('hide');if(touch&&mode!=='click')for(const id of['stick','fire','rel'])$(id).classList.remove('hide');lock()}
+function toMenu(){state='menu';mode=null;$('over').classList.add('hide');$('hud').classList.add('hide');$('menu').classList.remove('hide');showBest()}
+
+/* ---------- управление ---------- */
+function lock(){if(touch||mode==='click')return;try{const p=cv.requestPointerLock();p&&p.catch&&p.catch(()=>{})}catch(e){}}
+function audio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+document.querySelectorAll('.card').forEach(b=>b.onclick=()=>{audio();start(b.dataset.m)});
+$('again').onclick=()=>start(mode);$('resume').onclick=resume;$('tomenu').onclick=toMenu;$('pause').onclick=pause;
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyR')reload();if(e.code==='Escape'||e.code==='KeyP')pause()});
+addEventListener('keyup',e=>keys[e.code]=0);
+addEventListener('blur',()=>{for(const k in keys)keys[k]=0;firing=false});
+let hadLock=false;
+document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement)hadLock=true;else if(hadLock){hadLock=false;pause()}});
+function look(dx,dy,s){P.yaw-=dx*s;P.pitch=clamp(P.pitch-dy*s,-1.2,1.2)}
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+if(state!=='play')return;e.preventDefault();
+if(mode==='click'){shoot(e.clientX/cv.clientWidth*2-1,1-e.clientY/cv.clientHeight*2);return}
+if(document.pointerLockElement){if(e.button===0){firing=true;shoot()}return}
+drag={id:e.pointerId,x:e.clientX,y:e.clientY,d:0};cv.setPointerCapture(e.pointerId);if(e.pointerType==='mouse')lock()});
+addEventListener('pointermove',e=>{if(state!=='play'||mode==='click')return;
+if(document.pointerLockElement)look(e.movementX,e.movementY,.0022);
+else if(drag&&e.pointerId===drag.id){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.d+=Math.abs(dx)+Math.abs(dy);look(dx,dy,.005)}});
+const up=e=>{if(drag&&e.pointerId===drag.id){if(e.type==='pointerup'&&drag.d<8)shoot();drag=null}if(e.pointerType==='mouse')firing=false};
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+function hold(el,on,off){let id=null;el.addEventListener('pointerdown',e=>{e.preventDefault();id=e.pointerId;el.setPointerCapture(id);on(e)});el.addEventListener('pointermove',e=>{if(e.pointerId===id)on(e)});for(const t of['pointerup','pointercancel'])el.addEventListener(t,e=>{if(e.pointerId===id){id=null;off()}})}
+hold($('stick'),e=>{const r=$('stick').getBoundingClientRect();let x=(e.clientX-r.left-60)/45,y=(e.clientY-r.top-60)/45;const l=Math.max(1,Math.hypot(x,y));joy={x:x/l,y:y/l};$('knob').style.transform=`translate(${joy.x*35}px,${joy.y*35}px)`},()=>{joy={x:0,y:0};$('knob').style.transform=''});
+/* кнопка огня: стреляет и позволяет одновременно целиться */
+let fl=null;
+hold($('fire'),e=>{if(e.type==='pointerdown'){firing=true;shoot()}else if(fl)look(e.clientX-fl[0],e.clientY-fl[1],.005);fl=[e.clientX,e.clientY]},()=>{firing=false;fl=null});
+$('rel').onclick=reload;
+document.addEventListener('visibilitychange',()=>document.hidden&&pause());
+
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(state==='play'){update(dt);hud(dt)}if(mode)render();requestAnimationFrame(loop)}
+showBest();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
